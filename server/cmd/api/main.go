@@ -27,6 +27,7 @@ import (
 	"github.com/zetesis-labs/sebastian/server/internal/secretbox"
 	"github.com/zetesis-labs/sebastian/server/internal/session"
 	"github.com/zetesis-labs/sebastian/server/internal/transcribe"
+	"github.com/zetesis-labs/sebastian/server/internal/wakeclip"
 )
 
 func main() {
@@ -95,10 +96,12 @@ func run(logger *slog.Logger) error {
 	announcements := announce.NewService(devices, lanClient, busyUnits{livekit: livekit, meetings: meetings}, logger)
 	playbacks := playback.NewService(devices, lanClient, meetings, livekit,
 		playback.Config{RoomPrefix: cfg.RoomPrefix, ServerURL: cfg.LiveKitURL, TokenTTL: cfg.TokenTTL}, logger)
+	wakeClips := wakeclip.NewStore()
 	handler := apihttp.NewHandler(sessions, devices, meetings, store, logger, cfg.DatabasePingTimeout).
 		WithAgentProfiles(agents).
 		WithAnnouncements(announcements).
-		WithPlayback(playbacks)
+		WithPlayback(playbacks).
+		WithWakeClips(wakeClips)
 	server, err := httpserver.New(cfg.Address, handler, logger, cfg.AdminSecret,
 		httpserver.Raw{Pattern: "PUT /v1/meetings/{id}/audio", Handler: apihttp.MeetingAudioUpload(meetings, cfg.AgentSecret)},
 		httpserver.Raw{Pattern: "HEAD /v1/meetings/{id}/audio", Handler: apihttp.MeetingAudioOffset(meetings)(cfg.AgentSecret)},
@@ -108,6 +111,7 @@ func run(logger *slog.Logger) error {
 		httpserver.Raw{Pattern: "POST /v1/meetings/{id}/warn", Handler: apihttp.MeetingAgentWarn(meetings, cfg.AgentSecret)},
 		httpserver.Raw{Pattern: "GET /v1/admin/meetings/{id}/audio", Handler: apihttp.MeetingAudioDownload(meetings)},
 		httpserver.Raw{Pattern: "GET /v1/agent-profiles/{id}/credentials", Handler: apihttp.AgentProfileCredentials(agents, cfg.AgentSecret, logger)},
+		httpserver.Raw{Pattern: "GET /v1/sessions/{room}/wake-clip", Handler: apihttp.WakeClip(wakeClips, cfg.AgentSecret)},
 	)
 	if err != nil {
 		return err

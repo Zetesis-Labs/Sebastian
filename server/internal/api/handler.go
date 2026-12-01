@@ -50,6 +50,7 @@ type Server struct {
 	announcements    AnnouncementService
 	playback         PlaybackService
 	agents           AgentProfileService
+	wakeClips        WakeClipStore
 	readiness        ReadinessChecker
 	logger           *slog.Logger
 	readinessTimeout time.Duration
@@ -270,6 +271,7 @@ func (h *Server) CreateSession(ctx context.Context, request CreateSessionRequest
 			"The session could not be created.",
 		)), nil
 	}
+	h.keepWakeClip(ctx, request, created.Room)
 	return CreateSession201JSONResponse{
 		Id:        created.ID,
 		Room:      created.Room,
