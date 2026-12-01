@@ -41,13 +41,27 @@ func New(address string, handler api.StrictServerInterface, logger *slog.Logger,
 
 	return &http.Server{
 		Addr:              address,
-		Handler:           Middleware(logger, adminSecretMiddleware(adminSecret, router)),
+		Handler:           Middleware(logger, adminSecretMiddleware(adminSecret, limitSessionBody(router))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}, nil
+}
+
+// sessionBodyLimit fits a 4 s wake clip in base64 with room to spare. The
+// strict handler decodes the whole body before the device credentials are
+// checked, so without a cap anyone on the LAN could make it allocate at will.
+const sessionBodyLimit = 256 << 10
+
+func limitSessionBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/sessions" {
+			r.Body = http.MaxBytesReader(w, r.Body, sessionBodyLimit)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func adminSecretMiddleware(secret string, next http.Handler) http.Handler {
