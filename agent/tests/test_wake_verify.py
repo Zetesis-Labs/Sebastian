@@ -1,4 +1,17 @@
-from wake_verify import is_clear_speech, matches_wake_word
+import asyncio
+
+import aiohttp
+import pytest
+from aiohttp import web
+
+from wake_verify import (
+    CLIP_SAMPLE_RATE,
+    WINDOW_S,
+    fetch_wake_clip,
+    is_clear_speech,
+    matches_wake_word,
+    verification_audio,
+)
 
 
 def test_matches_the_name_however_whisper_spells_it() -> None:
@@ -29,3 +42,64 @@ def test_a_clear_spanish_sentence_is_still_clear_speech() -> None:
 def test_short_or_empty_transcripts_are_not_clear_speech() -> None:
     assert not is_clear_speech("")
     assert not is_clear_speech("eh")
+
+
+def clip_against(handler, room: str = "sebastian-room"):
+    async def run():
+        app = web.Application()
+        app.router.add_get("/v1/sessions/{room}/wake-clip", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+        try:
+            async with aiohttp.ClientSession() as http:
+                return await fetch_wake_clip(http, f"http://127.0.0.1:{port}", "s3cret", room)
+        finally:
+            await runner.cleanup()
+
+    return asyncio.run(run())
+
+
+def test_fetch_wake_clip_returns_the_clip_of_the_room() -> None:
+    async def handler(request: web.Request) -> web.Response:
+        assert request.headers["X-Agent-Secret"] == "s3cret"
+        assert request.match_info["room"] == "sebastian-room"
+        return web.Response(body=b"\x01\x00\x02\x00", content_type="audio/L16")
+
+    assert clip_against(handler) == b"\x01\x00\x02\x00"
+
+
+# Firmware older than the clip sends none: the server answers 404 and the
+# pre-roll stays the evidence. Any other failure must not break the session.
+@pytest.mark.parametrize("status", [404, 401, 503])
+def test_fetch_wake_clip_without_a_clip_is_none(status: int) -> None:
+    async def handler(_: web.Request) -> web.Response:
+        return web.json_response({"title": "x"}, status=status)
+
+    assert clip_against(handler) is None
+
+
+def test_fetch_wake_clip_when_the_server_is_down_is_none() -> None:
+    async def run():
+        async with aiohttp.ClientSession() as http:
+            return await fetch_wake_clip(http, "http://127.0.0.1:9", "s3cret", "room")
+
+    assert asyncio.run(run()) is None
+
+
+def test_the_clip_is_verified_whole_at_its_own_rate() -> None:
+    clip = b"\x01\x00" * 32000
+    assert verification_audio(clip, b"\x02\x00" * 80000, 48000) == (clip, CLIP_SAMPLE_RATE, "clip")
+
+
+def test_without_a_clip_the_pre_roll_tail_is_verified() -> None:
+    preroll = b"\x02\x00" * int((WINDOW_S + 2) * 16000)
+    pcm, rate, source = verification_audio(None, preroll, 16000)  # type: ignore[misc]
+    assert (rate, source) == (16000, "preroll")
+    assert pcm == preroll[-int(WINDOW_S * 16000) * 2 :]
+
+
+def test_without_clip_or_pre_roll_there_is_nothing_to_verify() -> None:
+    assert verification_audio(None, b"", 16000) is None

@@ -13,6 +13,13 @@ and any transcription error passes. The pre-split behavior is therefore the
 floor — this can only remove confident phantoms, never add misses. (The ASR
 prompt biases toward hearing "Okay Nabu", which errs the same direction.)
 
+The evidence is the wake clip: the audio that ended at the fire, which the
+board sends with its session request and the server keeps for this room. The
+pre-roll is no substitute: capped at 2.5 s and ending at the handoff, it keeps
+only ~0.6 s from before the fire (median connect 1.9 s, field 2026-11) and cuts
+the wake word, so a genuine fire looks like a phantom. Firmware that sends no
+clip falls back to the pre-roll tail.
+
 Every rejected fire saves its audio clip: that is the §7 hard-negative dataset
 for retraining microWakeWord, building itself during normal use.
 """
@@ -27,11 +34,13 @@ import unicodedata
 import wave
 from datetime import datetime
 
+import aiohttp
 from livekit.agents import AgentSession, JobContext
 from openai import AsyncOpenAI
 
 import telemetry
 from endpointing import close_device_session
+from meeting_mode import AGENT_SECRET, API_URL
 from tasks import spawn as _spawn
 
 log = logging.getLogger("sebastian.agent.wake_verify")
@@ -58,6 +67,8 @@ WINDOW_S = float(os.getenv("SEBASTIAN_WAKE_VERIFY_WINDOW_S", "8.0"))
 ASR_MODEL = os.getenv("SEBASTIAN_WAKE_VERIFY_MODEL", "whisper-1")
 ASR_LANGUAGE = os.getenv("SEBASTIAN_WAKE_VERIFY_LANGUAGE", "es")
 ASR_TIMEOUT_S = 5.0
+CLIP_SAMPLE_RATE = 16000  # the server's contract for wake clips
+CLIP_TIMEOUT_S = 3.0
 PREROLL_WAIT_S = 6.0  # no pre-roll by then = greeting path, nothing to verify
 # Reject only when the transcript carries at least this much alphabetic
 # content — the "clear speech" bar of the fail-open policy. 10, not 12: the
@@ -106,16 +117,50 @@ def is_clear_speech(transcript: str) -> bool:
     return sum("a" <= c <= "z" for c in _normalize(transcript)) >= MIN_SPEECH_CHARS
 
 
-def _tail_wav(pcm: bytes, sample_rate: int) -> io.BytesIO:
-    tail = pcm[-int(WINDOW_S * sample_rate) * 2 :]
+async def fetch_wake_clip(
+    http: aiohttp.ClientSession, api_url: str, agent_secret: str, room: str
+) -> bytes | None:
+    """The wake clip the server kept for this room. None when the unit sent
+    none (older firmware: 404) or the server cannot say — the pre-roll then
+    stays the evidence, so no failure here reaches the session."""
+    url = f"{api_url.rstrip('/')}/v1/sessions/{room}/wake-clip"
+    try:
+        async with http.get(
+            url,
+            headers={"X-Agent-Secret": agent_secret},
+            timeout=aiohttp.ClientTimeout(total=CLIP_TIMEOUT_S),
+        ) as res:
+            if res.status == 404:
+                return None
+            if res.status != 200:
+                log.warning("[wake-verify] GET wake clip → %d, verifying on the pre-roll", res.status)
+                return None
+            return await res.read() or None
+    except (aiohttp.ClientError, TimeoutError) as e:
+        log.warning("[wake-verify] GET wake clip failed, verifying on the pre-roll: %r", e)
+        return None
+
+
+def verification_audio(
+    clip: bytes | None, preroll_pcm: bytes, preroll_rate: int
+) -> tuple[bytes, int, str] | None:
+    """What to transcribe: the whole wake clip, or else the pre-roll tail."""
+    if clip:
+        return clip, CLIP_SAMPLE_RATE, "clip"
+    if preroll_pcm:
+        return preroll_pcm[-int(WINDOW_S * preroll_rate) * 2 :], preroll_rate, "preroll"
+    return None
+
+
+def _wav(pcm: bytes, sample_rate: int) -> io.BytesIO:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(sample_rate)
-        wav.writeframes(tail)
+        wav.writeframes(pcm)
     buf.seek(0)
-    buf.name = "preroll_tail.wav"  # the SDK infers the format from the name
+    buf.name = "wake.wav"  # the SDK infers the format from the name
     return buf
 
 
@@ -167,37 +212,49 @@ def setup_wake_verify(ctx: JobContext, session: AgentSession, mic_input) -> None
         return
 
     async def _verify() -> None:
+        # The pre-roll first, even with a clip: it means the board is in the
+        # room, so the kill below reaches it, and by then the server has long
+        # stored the clip (it does so right after creating the room).
         try:
             await asyncio.wait_for(mic_input.preroll_ready.wait(), PREROLL_WAIT_S)
         except asyncio.TimeoutError:
-            m_verify.add(1, {"verdict": "skipped"})  # greeting path (no wake fire)
+            m_verify.add(1, {"verdict": "skipped", "source": "none"})  # greeting path (no wake fire)
             return
-        pcm = getattr(mic_input, "preroll_pcm", b"")
-        rate = getattr(mic_input, "preroll_sample_rate", 16000)
-        if not pcm:
-            m_verify.add(1, {"verdict": "skipped"})
+        clip = None
+        if AGENT_SECRET:
+            async with aiohttp.ClientSession() as http:
+                clip = await fetch_wake_clip(http, API_URL, AGENT_SECRET, ctx.room.name)
+        audio = verification_audio(
+            clip,
+            getattr(mic_input, "preroll_pcm", b""),
+            getattr(mic_input, "preroll_sample_rate", 16000),
+        )
+        if audio is None:
+            m_verify.add(1, {"verdict": "skipped", "source": "none"})
             return
+        pcm, rate, source = audio
 
-        buf = _tail_wav(pcm, rate)
+        buf = _wav(pcm, rate)
         t0 = time.monotonic()
         try:
             transcript = await _transcribe(buf)
         except Exception as e:
-            m_verify.add(1, {"verdict": "error"})
+            m_verify.add(1, {"verdict": "error", "source": source})
             log.warning("[wake-verify] ASR failed (fail-open, session continues): %r", e)
             return
         elapsed = time.monotonic() - t0
 
         if matches_wake_word(transcript) or not is_clear_speech(transcript):
-            m_verify.add(1, {"verdict": "pass"})
+            m_verify.add(1, {"verdict": "pass", "source": source})
             # Transcript at DEBUG only: living-room speech must not land in Loki.
-            log.info("[wake-verify] pass in %.1fs (%d chars)", elapsed, len(transcript))
+            log.info("[wake-verify] pass on the %s in %.1fs (%d chars)", source, elapsed, len(transcript))
             log.debug("[wake-verify] pass transcript: %r", transcript[:120])
             return
 
-        m_verify.add(1, {"verdict": "reject"})
+        m_verify.add(1, {"verdict": "reject", "source": source})
         log.info(
-            "[wake-verify] REJECT in %.1fs — clear speech, no wake word (%d chars)",
+            "[wake-verify] REJECT on the %s in %.1fs — clear speech, no wake word (%d chars)",
+            source,
             elapsed,
             len(transcript),
         )
