@@ -1,5 +1,5 @@
 {
-  "agent": "0.2.1",
+  "agent": "0.2.2",
   "helm/sebastian": "0.1.11",
   "server": "2.2.0",
   "dashboard": "2.0.1",
