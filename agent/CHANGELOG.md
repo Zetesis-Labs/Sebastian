@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/Zetesis-Labs/Sebastian/compare/agent-v0.2.1...agent-v0.2.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **agent:** on the wake clip, cut what does not carry the wake word ([af59973](https://github.com/Zetesis-Labs/Sebastian/commit/af5997343bfff157e61a524d79d7e0e6ca0092ad))
+
 ## [0.2.1](https://github.com/Zetesis-Labs/Sebastian/compare/agent-v0.2.0...agent-v0.2.1) (2026-12-01)
 
 
