@@ -902,6 +902,11 @@ export interface components {
             announcementId?: string;
             /** Format: uuid */
             playbackId?: string;
+            /**
+             * Format: byte
+             * @description With `kind=conversation` opened by the wake word: the audio that ended at the fire, PCM s16le 16 kHz mono, at most 4 s. The agent re-verifies the fire on it. Kept in memory for two minutes; an invalid clip is dropped without failing the session.
+             */
+            wakeClip?: string;
         };
         Playback: {
             /** Format: uuid */
