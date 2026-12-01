@@ -37,7 +37,10 @@ bool sebastian_take_last_error(char *out, size_t out_size);
 // LiveKit URL + token on success, the HTTP status when the server answered
 // something else, or a negative value for transport/parse errors.
 int sebastian_session_create(const char *base_url, const char *device_id, const char *secret,
-                             const char *json_body, // NULL = no body (a conversation)
+                             const char *json_body, // NULL = a conversation
+                             // A conversation's wake clip (PCM s16 16 kHz, two runs of the
+                             // ring; NULL/0 = none). Ignored with a json_body.
+                             const int16_t *clip1, size_t clip1_len, const int16_t *clip2, size_t clip2_len,
                              char *url_out, size_t url_size, char *token_out, size_t token_size,
                              bool *listen_out); // the session's "listen", left untouched when absent
 // PUT {base}/v1/devices/{id}/meeting: the unit confirms it records, or that it

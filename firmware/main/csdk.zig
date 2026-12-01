@@ -377,7 +377,7 @@ pub extern fn sebastian_mark_bound() void;
 pub extern fn sebastian_clear_bound() void;
 pub extern fn sebastian_is_bound() bool;
 pub extern fn sebastian_get_cfg_version(out: [*]u8, size: usize) bool;
-pub extern fn sebastian_session_create(base_url: [*:0]const u8, device_id: [*:0]const u8, secret: [*:0]const u8, json_body: ?[*:0]const u8, url_out: [*]u8, url_size: usize, token_out: [*]u8, token_size: usize, listen_out: ?*bool) c_int;
+pub extern fn sebastian_session_create(base_url: [*:0]const u8, device_id: [*:0]const u8, secret: [*:0]const u8, json_body: ?[*:0]const u8, clip1: ?[*]const i16, clip1_len: usize, clip2: ?[*]const i16, clip2_len: usize, url_out: [*]u8, url_size: usize, token_out: [*]u8, token_size: usize, listen_out: ?*bool) c_int;
 pub extern fn sebastian_request_meeting(base_url: [*:0]const u8, device_id: [*:0]const u8, secret: [*:0]const u8, id_out: [*]u8, id_size: usize) c_int;
 pub extern fn sebastian_report_meeting(base_url: [*:0]const u8, device_id: [*:0]const u8, secret: [*:0]const u8, meeting_id: [*:0]const u8, state: [*:0]const u8, reason: [*:0]const u8) c_int;
 pub extern fn sebastian_http_get_auth(url: [*:0]const u8, device_id: ?[*:0]const u8, secret: ?[*:0]const u8, capture_header: ?[*:0]const u8, hdr_out: ?[*]u8, hdr_size: usize, out: [*]u8, out_size: usize, status: ?*c_int) c_int;
