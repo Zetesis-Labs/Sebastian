@@ -40,7 +40,9 @@ const MODEL = @embedFile("okay_nabu.tflite");
 // (TV/ambient speech) stayed ≤77%, so 0.70 was too loose — background chatter
 // crossed the 5-frame moving average and opened phantom sessions. 0.95 sits
 // just under HA/ESPHome's stock 0.97 recommendation; re-validated on device
-// that genuine "Okay Nabu" still fires at this cutoff.
+// that genuine "Okay Nabu" still fires at this cutoff. Field data 2026-11
+// (cortes): Spanish TV and conversation now reach 96-99% too, so the cutoff
+// cannot tell them apart; the agent does, on the wake clip (token.zig).
 const PROBABILITY_CUTOFF: f32 = 0.95;
 // okay_nabu.json: sliding_window_size = 5 (the old custom model used 4).
 const SLIDING_WINDOW: c_int = 5;
