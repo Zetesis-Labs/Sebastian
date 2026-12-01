@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.0.1](https://github.com/Zetesis-Labs/Sebastian/compare/firmware-v2.0.0...firmware-v2.0.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **firmware:** a failed WiFi attempt never ends the retries, and the outage is logged ([ae8637c](https://github.com/Zetesis-Labs/Sebastian/commit/ae8637c740aa4122cf8b2b70989ba6a1b6a457f5))
+* **firmware:** keep joining the WiFi at boot until the router is back ([a64c46a](https://github.com/Zetesis-Labs/Sebastian/commit/a64c46afc4bb1ffc9e41f8e4329fd1f8e8790a51))
+* **firmware:** keep retrying the WiFi after an outage ([1400bef](https://github.com/Zetesis-Labs/Sebastian/commit/1400bef6300b1a6d08d2f4e145acedef185d46e0))
+* **firmware:** send the wake clip with the session request ([ffcff6b](https://github.com/Zetesis-Labs/Sebastian/commit/ffcff6b50a1dcf110571eff43625c63ac291cd83))
+
 ## [2.0.0](https://github.com/Zetesis-Labs/Sebastian/compare/firmware-v1.5.0...firmware-v2.0.0) (2026-11-06)
 
 

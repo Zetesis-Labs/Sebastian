@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/Zetesis-Labs/Sebastian/compare/dashboard-v2.0.0...dashboard-v2.0.1) (2026-12-01)
+
+
+### Miscellaneous Chores
+
+* **dashboard:** Synchronize dashboard and firmware versions
+
 ## [2.0.0](https://github.com/Zetesis-Labs/Sebastian/compare/dashboard-v1.5.0...dashboard-v2.0.0) (2026-11-06)
 
 
