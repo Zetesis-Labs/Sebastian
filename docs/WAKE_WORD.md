@@ -1,6 +1,6 @@
 # Activación local: Okay Nabu
 
-Estado contrastado con el código en **2026-09-19**. El firmware incorpora
+Estado contrastado con el código en **2026-12-01**. El firmware incorpora
 `firmware/main/okay_nabu.tflite`, modelo stock de unos 59 KB. La palabra actual
 es **«Okay Nabu»**.
 
@@ -10,8 +10,19 @@ es **«Okay Nabu»**.
   convivencia de TinyUSB y LiveKit sin agotar RAM interna.
 - La detección abre una sesión autenticada y entrega el pre-roll. El anillo
   retiene hasta 12 s; el envío está limitado a 2,5 s/80 KB desde `4dc968d4`.
-- El agente puede verificar la activación desde el pre-roll. El modelo de
-  activación no implementa por sí solo identificación del hablante.
+- La petición de sesión de una conversación lleva el **trozo de la palabra**:
+  los 2 s de audio que terminan en la activación, en base64 (`wakeClip`). El
+  servidor lo guarda en memoria dos minutos y el agente lo pide con
+  `GET /v1/sessions/{room}/wake-clip` para verificar la activación
+  (`wake_verify.py`). No vale el pre-roll: con la conexión típica (1,9 s de
+  mediana del disparo al envío, medido en 2026-11) solo conserva unos 0,6 s de
+  antes de la activación y corta la palabra. Con un firmware que no manda el
+  trozo, el agente verifica sobre el pre-roll como antes.
+- El modelo de activación no implementa por sí solo identificación del
+  hablante. En la casa de cortes, en noviembre de 2026, la voz en castellano
+  de la tele y de las conversaciones lo subía al 96–99 %, lo mismo que una
+  activación buena: el umbral de la placa no las separa, lo hace la
+  verificación del agente.
 
 Fuentes: [wakeword.zig](../firmware/main/wakeword.zig),
 [mww.cpp](../firmware/components/mww/mww.cpp),

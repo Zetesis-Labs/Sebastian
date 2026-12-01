@@ -285,7 +285,11 @@ still need their own wireless path, §6 pre-deploy); uptime couples to the homel
 >    auto-saved to `agent/phantoms/`. Also shipped: the Gemini-unrecoverable
 >    zombie guard (close on model_error). NOT included: the "para/stop" wake
 >    model. v2 = retrain on the collected dataset (§7 #2), fire probability in
->    the SBPR header (strict verify for marginal fires), local ASR.*
+>    the SBPR header (strict verify for marginal fires), local ASR.
+>    v1.1 (2026-12): the board sends the 2 s wake clip with its session
+>    request and the agent verifies on it — the 2.5 s pre-roll cap (and a
+>    1.9 s median connect) had left only ~0.6 s before the fire, cutting the
+>    wake word. See docs/WAKE_WORD.md.*
 > 3. **In-session speaker attribution — the TV-hijack finding (§5,
 >    2026-07-13)**: with a session open, TV speech reads as user turns and the
 >    adaptive beam tracks the TV. Layer 1 now (session beam lock at wake DoA —
