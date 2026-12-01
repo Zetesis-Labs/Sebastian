@@ -7,11 +7,14 @@ precision — every board fire is re-verified against the pre-roll audio with
 real compute, and a fire that was not "Okay Nabu" is aborted silently through
 the same device-initiated close primitive the endpointing uses.
 
-FAIL-OPEN by design: a session is killed only when the ASR heard *clear speech
-that clearly is not the wake word*. Empty, short or ambiguous transcripts pass,
-and any transcription error passes. The pre-split behavior is therefore the
-floor — this can only remove confident phantoms, never add misses. (The ASR
-prompt biases toward hearing "Okay Nabu", which errs the same direction.)
+FAIL-OPEN on the pre-roll: there a session is killed only when the ASR heard
+*clear speech that clearly is not the wake word*; empty, short or ambiguous
+transcripts pass, since the word may lie outside the window, and the ASR prompt
+biases toward hearing "Okay Nabu". On the wake clip the word is always there
+on a genuine fire, so anything that does not carry it is a phantom, and the
+ASR gets no hint toward the name (field 2026-12-01: with the hint and the
+short-transcript pass, 2 of 3 phantoms got through). Any transcription error
+passes, on either.
 
 The evidence is the wake clip: the audio that ended at the fire, which the
 board sends with its session request and the server keeps for this room. The
@@ -87,24 +90,26 @@ def _normalize(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
-def matches_wake_word(transcript: str) -> bool:
-    """True if the transcript plausibly contains "Okay Nabu" (generous).
+def wake_word_token(transcript: str) -> str | None:
+    """The word of the transcript that plausibly is "Nabu" (generous), or None.
 
     Whisper transcribes an English brand phrase spoken with a Spanish accent
     unpredictably ("ok/okay/oki", "nabu/naboo/navu/nabú"), so match the
-    distinctive "nabu" token loosely and let the fail-open policy cover the
-    rest. Anchored on the second word since "ok/okay" alone is too common in
-    ordinary speech to be a reliable signal.
+    distinctive "nabu" token loosely. Anchored on the second word since
+    "ok/okay" alone is too common in ordinary speech to be a reliable signal.
     """
-    text = _normalize(transcript)
-    if "nabu" in text or "naboo" in text:
-        return True
-    words = [w.strip(".,;:!?¡¿\"'") for w in text.split()]
-    return any(
-        difflib.SequenceMatcher(None, w, "nabu").ratio() >= 0.72
-        for w in words
-        if len(w) >= 3
-    )
+    words = [w.strip(".,;:!?¡¿\"'") for w in _normalize(transcript).split()]
+    for w in words:
+        if "nabu" in w or "naboo" in w:
+            return w
+    for w in words:
+        if len(w) >= 3 and difflib.SequenceMatcher(None, w, "nabu").ratio() >= 0.72:
+            return w
+    return None
+
+
+def matches_wake_word(transcript: str) -> bool:
+    return wake_word_token(transcript) is not None
 
 
 def is_clear_speech(transcript: str) -> bool:
@@ -181,7 +186,21 @@ def _save_phantom_clip(buf: io.BytesIO, room_name: str) -> None:
         os.remove(old)
 
 
-async def _transcribe(buf: io.BytesIO) -> str:
+def verdict(transcript: str, source: str) -> tuple[str, str | None]:
+    """pass or reject, and the word heard as the name (the only part logged)."""
+    token = wake_word_token(transcript)
+    if token is not None:
+        return "pass", token
+    if source != "clip" and not is_clear_speech(transcript):
+        return "pass", None
+    return "reject", None
+
+
+def asr_prompt(source: str) -> str | None:
+    return None if source == "clip" else "Okay Nabu"
+
+
+async def _transcribe(buf: io.BytesIO, prompt: str | None) -> str:
     client = AsyncOpenAI()
     try:
         result = await asyncio.wait_for(
@@ -191,8 +210,7 @@ async def _transcribe(buf: io.BytesIO) -> str:
                 # Pinned, not auto-detected: "Okay Nabu" in a Spanish sentence
                 # made Whisper pick Hindi and answer in Devanagari (2026-09-22).
                 language=ASR_LANGUAGE,
-                # Bias toward hearing the name — errs toward PASS (fail-open).
-                prompt="Okay Nabu",
+                **({"prompt": prompt} if prompt else {}),
             ),
             timeout=ASR_TIMEOUT_S,
         )
@@ -202,7 +220,7 @@ async def _transcribe(buf: io.BytesIO) -> str:
 
 
 def setup_wake_verify(ctx: JobContext, session: AgentSession, mic_input) -> None:
-    """Re-verify the board's wake fire on the pre-roll; silent-abort phantoms.
+    """Re-verify the board's wake fire on its clip (or the pre-roll); silent-abort phantoms.
 
     Runs in parallel with the model already processing the audio: a genuine
     wake pays zero latency. A phantom might get a syllable out before the
@@ -237,23 +255,31 @@ def setup_wake_verify(ctx: JobContext, session: AgentSession, mic_input) -> None
         buf = _wav(pcm, rate)
         t0 = time.monotonic()
         try:
-            transcript = await _transcribe(buf)
+            transcript = await _transcribe(buf, asr_prompt(source))
         except Exception as e:
             m_verify.add(1, {"verdict": "error", "source": source})
             log.warning("[wake-verify] ASR failed (fail-open, session continues): %r", e)
             return
         elapsed = time.monotonic() - t0
 
-        if matches_wake_word(transcript) or not is_clear_speech(transcript):
+        decision, token = verdict(transcript, source)
+        if decision == "pass":
             m_verify.add(1, {"verdict": "pass", "source": source})
-            # Transcript at DEBUG only: living-room speech must not land in Loki.
-            log.info("[wake-verify] pass on the %s in %.1fs (%d chars)", source, elapsed, len(transcript))
+            # Only the word taken for the name reaches Loki; the rest of the
+            # living-room speech stays at DEBUG.
+            log.info(
+                "[wake-verify] pass on the %s in %.1fs, name heard as %r (%d chars)",
+                source,
+                elapsed,
+                token,
+                len(transcript),
+            )
             log.debug("[wake-verify] pass transcript: %r", transcript[:120])
             return
 
         m_verify.add(1, {"verdict": "reject", "source": source})
         log.info(
-            "[wake-verify] REJECT on the %s in %.1fs — clear speech, no wake word (%d chars)",
+            "[wake-verify] REJECT on the %s in %.1fs — no wake word (%d chars)",
             source,
             elapsed,
             len(transcript),

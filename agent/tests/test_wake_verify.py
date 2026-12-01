@@ -7,9 +7,11 @@ from aiohttp import web
 from wake_verify import (
     CLIP_SAMPLE_RATE,
     WINDOW_S,
+    asr_prompt,
     fetch_wake_clip,
     is_clear_speech,
     matches_wake_word,
+    verdict,
     verification_audio,
 )
 
@@ -103,3 +105,33 @@ def test_without_a_clip_the_pre_roll_tail_is_verified() -> None:
 
 def test_without_clip_or_pre_roll_there_is_nothing_to_verify() -> None:
     assert verification_audio(None, b"", 16000) is None
+
+
+# The clip always carries the word on a genuine fire ("Ok, Naboo." in the field,
+# 2026-12-01): there, hearing nothing clear means the word was not said. Field
+# 2026-12-01 11:37: a 2-letter transcript passed and the agent answered a phantom.
+def test_on_the_clip_an_unclear_transcript_is_a_phantom() -> None:
+    assert verdict("", "clip") == ("reject", None)
+    assert verdict("Sí.", "clip") == ("reject", None)
+
+
+def test_on_the_pre_roll_an_unclear_transcript_still_passes() -> None:
+    assert verdict("", "preroll") == ("pass", None)
+    assert verdict("Sí.", "preroll") == ("pass", None)
+
+
+def test_the_wake_word_passes_on_both_and_reports_only_that_word() -> None:
+    assert verdict("Ok, Naboo. ¿Qué hora es?", "clip") == ("pass", "naboo")
+    assert verdict("ok nabú, enciende la luz", "preroll") == ("pass", "nabu")
+
+
+def test_clear_speech_without_the_name_is_a_phantom_on_both() -> None:
+    assert verdict("pues no sé qué decirte de todo esto", "clip") == ("reject", None)
+    assert verdict("pues no sé qué decirte de todo esto", "preroll") == ("reject", None)
+
+
+# Biasing Whisper toward "Okay Nabu" made sense when the word could be cut off
+# the pre-roll; on the clip it only makes Whisper write the name that is not there.
+def test_only_the_pre_roll_is_transcribed_with_the_name_as_a_hint() -> None:
+    assert asr_prompt("clip") is None
+    assert asr_prompt("preroll") == "Okay Nabu"
