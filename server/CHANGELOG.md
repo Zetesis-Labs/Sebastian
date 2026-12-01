@@ -2,6 +2,18 @@
 
 All notable changes to Sebastian Server will be documented in this file.
 
+## [2.2.0](https://github.com/Zetesis-Labs/Sebastian/compare/server-v2.1.0...server-v2.2.0) (2026-12-01)
+
+
+### Features
+
+* **server:** keep a session's wake clip for the agent ([1acaad3](https://github.com/Zetesis-Labs/Sebastian/commit/1acaad31991a116b58dfffa0299e7672f065884a))
+
+
+### Bug Fixes
+
+* **server:** cap the session request body at 256 KB ([5cb81ea](https://github.com/Zetesis-Labs/Sebastian/commit/5cb81ea918e7d0ea606e4300b2415befd8fe1c49))
+
 ## [2.1.0](https://github.com/Zetesis-Labs/Sebastian/compare/server-v2.0.0...server-v2.1.0) (2026-11-07)
 
 

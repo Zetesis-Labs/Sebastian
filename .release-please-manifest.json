@@ -1,7 +1,7 @@
 {
-  "agent": "0.2.0",
+  "agent": "0.2.1",
   "helm/sebastian": "0.1.11",
-  "server": "2.1.0",
-  "dashboard": "2.0.0",
-  "firmware": "2.0.0"
+  "server": "2.2.0",
+  "dashboard": "2.0.1",
+  "firmware": "2.0.1"
 }

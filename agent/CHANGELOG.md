@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/Zetesis-Labs/Sebastian/compare/agent-v0.2.0...agent-v0.2.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **agent:** verify the wake word on the wake clip ([4fa5890](https://github.com/Zetesis-Labs/Sebastian/commit/4fa58909502c77206721247be9453921a33cae0b))
+
 ## [0.2.0](https://github.com/Zetesis-Labs/Sebastian/compare/agent-v0.1.13...agent-v0.2.0) (2026-11-06)
 
 
