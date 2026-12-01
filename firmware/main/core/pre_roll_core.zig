@@ -14,6 +14,25 @@ pub const WAKE_LEAD_SAMPLES: usize = SAMPLE_RATE * 2;
 /// the NEWEST samples, still holds the command spoken while connecting.
 pub const MAX_WINDOW_SAMPLES: usize = @as(usize, SAMPLE_RATE) * 5 / 2;
 
+/// The wake clip: the audio that ended at the wake mark, sent with the session
+/// request so the server re-verifies the fire on the whole word. The pre-roll
+/// cannot carry it: capped and ending at the handoff, it keeps ~0.6 s from
+/// before the fire after a typical 1.9 s connect.
+pub const CLIP_SAMPLES: usize = SAMPLE_RATE * 2;
+
+pub fn clipSamples(filled: usize) usize {
+    return @min(filled, CLIP_SAMPLES);
+}
+
+pub const Segments = struct { start: usize, first: usize, second: usize };
+
+/// The `count` samples ending at ring index `end_idx`, as up to two runs.
+pub fn clipSegments(end_idx: usize, count: usize) Segments {
+    const start = startIndex(end_idx, count);
+    const first = @min(count, SAMPLE_CAPACITY - start);
+    return .{ .start = start, .first = first, .second = count - first };
+}
+
 pub fn windowSamples(wake_mark: u64, total_written: u64, filled: usize) usize {
     if (total_written < wake_mark) return 0;
     const lead: u64 = @min(wake_mark, WAKE_LEAD_SAMPLES);

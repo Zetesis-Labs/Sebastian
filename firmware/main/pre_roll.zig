@@ -22,6 +22,10 @@ var write_idx: usize = 0;
 var filled: usize = 0;
 var total_written: u64 = 0;
 var wake_mark: u64 = 0;
+// Set by the wake task at the mark, before it publishes `detected` (release):
+// 32-bit, so the app task reads them whole, unlike the u64 counters.
+var clip_end_idx: usize = 0;
+var clip_count: usize = 0;
 
 /// The ring is always full (the wake task feeds it from boot), so the SEND
 /// window is anchored to the wake mark: this much audio before the wake word,
@@ -48,6 +52,8 @@ pub fn reset() void {
     filled = 0;
     total_written = 0;
     wake_mark = 0;
+    clip_end_idx = 0;
+    clip_count = 0;
 }
 
 pub fn feed(samples: []const i16) void {
@@ -63,6 +69,19 @@ pub fn feed(samples: []const i16) void {
 /// Called by the wake task at the detection instant.
 pub fn markWake() void {
     wake_mark = total_written;
+    clip_end_idx = write_idx;
+    clip_count = core.clipSamples(filled);
+}
+
+pub const Clip = struct { first: []const i16, second: []const i16 };
+
+/// The wake clip, read by the app task while the wake task keeps feeding the
+/// ring: those samples are only overwritten ~10 s after the mark.
+pub fn wakeClip() ?Clip {
+    const buf = ring orelse return null;
+    if (clip_count == 0) return null;
+    const seg = core.clipSegments(clip_end_idx, clip_count);
+    return .{ .first = buf[seg.start .. seg.start + seg.first], .second = buf[0..seg.second] };
 }
 
 fn windowSamples() usize {

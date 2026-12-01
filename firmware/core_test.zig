@@ -229,6 +229,32 @@ test "pre-roll window is anchored to wake mark" {
     try std.testing.expectEqual(pre_roll.MAX_WINDOW_SAMPLES, pre_roll.windowSamples(10 * sr64, 30 * sr64, pre_roll.SAMPLE_CAPACITY));
 }
 
+test "wake clip holds the two seconds before the wake, or what the ring has" {
+    const sr: usize = pre_roll.SAMPLE_RATE;
+    try std.testing.expectEqual(pre_roll.CLIP_SAMPLES, 2 * sr);
+    try std.testing.expectEqual(@as(usize, 0), pre_roll.clipSamples(0));
+    try std.testing.expectEqual(sr / 2, pre_roll.clipSamples(sr / 2));
+    try std.testing.expectEqual(pre_roll.CLIP_SAMPLES, pre_roll.clipSamples(pre_roll.SAMPLE_CAPACITY));
+}
+
+test "wake clip ends at the wake index and splits where the ring wraps" {
+    const cap = pre_roll.SAMPLE_CAPACITY;
+    const straight = pre_roll.clipSegments(5000, 3000);
+    try std.testing.expectEqual(@as(usize, 2000), straight.start);
+    try std.testing.expectEqual(@as(usize, 3000), straight.first);
+    try std.testing.expectEqual(@as(usize, 0), straight.second);
+
+    const wrapped = pre_roll.clipSegments(1000, 3000);
+    try std.testing.expectEqual(cap - 2000, wrapped.start);
+    try std.testing.expectEqual(@as(usize, 2000), wrapped.first);
+    try std.testing.expectEqual(@as(usize, 1000), wrapped.second);
+
+    const at_zero = pre_roll.clipSegments(0, 3000);
+    try std.testing.expectEqual(cap - 3000, at_zero.start);
+    try std.testing.expectEqual(@as(usize, 3000), at_zero.first);
+    try std.testing.expectEqual(@as(usize, 0), at_zero.second);
+}
+
 test "pre-roll start index handles wrap and full ring" {
     try std.testing.expectEqual(@as(usize, 900), pre_roll.startIndex(1000, 100));
 

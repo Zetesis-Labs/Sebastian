@@ -11,6 +11,7 @@
 #include <strings.h>
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 
@@ -111,21 +112,88 @@ cleanup:
     return result;
 }
 
+// The wake clip travels as {"wakeClip":"<base64>"}, encoded on the fly from
+// the PSRAM ring in small chunks: no copy of the clip, nothing in internal RAM.
+static const char CLIP_PREFIX[] = "{\"wakeClip\":\"";
+static const char CLIP_SUFFIX[] = "\"}";
+#define B64_CHUNK 1024 // output bytes per write, a multiple of 4
+
+typedef struct {
+    esp_http_client_handle_t client;
+    char *out;
+    size_t used;
+    uint8_t carry[3];
+    size_t carried;
+    bool ok;
+} b64_writer_t;
+
+static void b64_flush(b64_writer_t *w) {
+    if (w->ok && w->used && esp_http_client_write(w->client, w->out, (int)w->used) != (int)w->used) w->ok = false;
+    w->used = 0;
+}
+
+static void b64_quantum(b64_writer_t *w, const uint8_t in[3], size_t n) {
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint32_t v = ((uint32_t)in[0] << 16) | ((n > 1 ? (uint32_t)in[1] : 0) << 8) | (n > 2 ? in[2] : 0);
+    w->out[w->used++] = alphabet[(v >> 18) & 63];
+    w->out[w->used++] = alphabet[(v >> 12) & 63];
+    w->out[w->used++] = n > 1 ? alphabet[(v >> 6) & 63] : '=';
+    w->out[w->used++] = n > 2 ? alphabet[v & 63] : '=';
+    if (w->used == B64_CHUNK) b64_flush(w);
+}
+
+static void b64_feed(b64_writer_t *w, const uint8_t *data, size_t len) {
+    for (size_t i = 0; i < len && w->ok; i++) {
+        w->carry[w->carried++] = data[i];
+        if (w->carried == 3) {
+            b64_quantum(w, w->carry, 3);
+            w->carried = 0;
+        }
+    }
+}
+
+static size_t clip_body_len(size_t clip_bytes) {
+    return sizeof(CLIP_PREFIX) - 1 + 4 * ((clip_bytes + 2) / 3) + sizeof(CLIP_SUFFIX) - 1;
+}
+
+static bool write_clip_body(esp_http_client_handle_t client, const int16_t *clip1, size_t n1,
+                            const int16_t *clip2, size_t n2) {
+    b64_writer_t w = {.client = client, .ok = true};
+    w.out = heap_caps_malloc(B64_CHUNK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!w.out) return false;
+    const int prefix = (int)sizeof(CLIP_PREFIX) - 1;
+    w.ok = esp_http_client_write(client, CLIP_PREFIX, prefix) == prefix;
+    b64_feed(&w, (const uint8_t *)clip1, n1 * sizeof(int16_t));
+    b64_feed(&w, (const uint8_t *)clip2, n2 * sizeof(int16_t));
+    if (w.ok && w.carried) b64_quantum(&w, w.carry, w.carried);
+    b64_flush(&w);
+    heap_caps_free(w.out);
+    const int suffix = (int)sizeof(CLIP_SUFFIX) - 1;
+    return w.ok && esp_http_client_write(client, CLIP_SUFFIX, suffix) == suffix;
+}
+
 int sebastian_session_create(const char *base_url, const char *device_id, const char *secret,
                              const char *json_body,
+                             const int16_t *clip1, size_t clip1_len, const int16_t *clip2, size_t clip2_len,
                              char *url_out, size_t url_size, char *token_out, size_t token_size,
                              bool *listen_out) {
     char url[300];
     snprintf(url, sizeof(url), "%s/v1/sessions", base_url);
     esp_http_client_handle_t client = open_client(url, HTTP_METHOD_POST, device_id, secret, NULL);
     if (client == NULL) return -1;
-    const size_t body_len = json_body ? strlen(json_body) : 0;
+    const size_t clip_bytes = json_body ? 0 : (clip1_len + clip2_len) * sizeof(int16_t);
+    const size_t body_len = json_body ? strlen(json_body) : (clip_bytes ? clip_body_len(clip_bytes) : 0);
     if (body_len) esp_http_client_set_header(client, "Content-Type", "application/json");
 
     int result;
     static char body[1536]; // JSON with a ~500 B JWT; static: internal RAM is scarce
     if (esp_http_client_open(client, (int)body_len) != ESP_OK) { result = -2; goto cleanup; }
-    if (body_len && esp_http_client_write(client, json_body, (int)body_len) != (int)body_len) { result = -2; goto cleanup; }
+    if (json_body && body_len && esp_http_client_write(client, json_body, (int)body_len) != (int)body_len) { result = -2; goto cleanup; }
+    if (clip_bytes && !write_clip_body(client, clip1, clip1_len, clip2, clip2_len)) {
+        ESP_LOGE(TAG, "POST /v1/sessions: wake clip write failed");
+        result = -2;
+        goto cleanup;
+    }
     esp_http_client_fetch_headers(client);
     int code = esp_http_client_get_status_code(client);
     if (code != 201) {
