@@ -9,12 +9,12 @@ the same device-initiated close primitive the endpointing uses.
 
 FAIL-OPEN on the pre-roll: there a session is killed only when the ASR heard
 *clear speech that clearly is not the wake word*; empty, short or ambiguous
-transcripts pass, since the word may lie outside the window, and the ASR prompt
-biases toward hearing "Okay Nabu". On the wake clip the word is always there
-on a genuine fire, so anything that does not carry it is a phantom, and the
-ASR gets no hint toward the name (field 2026-12-01: with the hint and the
-short-transcript pass, 2 of 3 phantoms got through). Any transcription error
-passes, on either.
+transcripts pass, since the word may lie outside the window. On the wake clip
+the word is always there on a genuine fire, so anything that does not carry it
+is a phantom (field 2026-12-01: the short-transcript pass let a phantom
+through). Both are transcribed with "Okay Nabu" as the ASR hint: without it,
+Whisper made up a sentence over a genuine fire (field 2026-12-04). Any
+transcription error passes, on either.
 
 The evidence is the wake clip: the audio that ended at the fire, which the
 board sends with its session request and the server keeps for this room. The
@@ -69,6 +69,7 @@ ACTION = os.getenv("SEBASTIAN_WAKE_VERIFY_ACTION", "kill")
 WINDOW_S = float(os.getenv("SEBASTIAN_WAKE_VERIFY_WINDOW_S", "8.0"))
 ASR_MODEL = os.getenv("SEBASTIAN_WAKE_VERIFY_MODEL", "whisper-1")
 ASR_LANGUAGE = os.getenv("SEBASTIAN_WAKE_VERIFY_LANGUAGE", "es")
+ASR_PROMPT = "Okay Nabu"
 ASR_TIMEOUT_S = 5.0
 CLIP_SAMPLE_RATE = 16000  # the server's contract for wake clips
 CLIP_TIMEOUT_S = 3.0
@@ -196,11 +197,7 @@ def verdict(transcript: str, source: str) -> tuple[str, str | None]:
     return "reject", None
 
 
-def asr_prompt(source: str) -> str | None:
-    return None if source == "clip" else "Okay Nabu"
-
-
-async def _transcribe(buf: io.BytesIO, prompt: str | None) -> str:
+async def _transcribe(buf: io.BytesIO) -> str:
     client = AsyncOpenAI()
     try:
         result = await asyncio.wait_for(
@@ -210,7 +207,7 @@ async def _transcribe(buf: io.BytesIO, prompt: str | None) -> str:
                 # Pinned, not auto-detected: "Okay Nabu" in a Spanish sentence
                 # made Whisper pick Hindi and answer in Devanagari (2026-09-22).
                 language=ASR_LANGUAGE,
-                **({"prompt": prompt} if prompt else {}),
+                prompt=ASR_PROMPT,
             ),
             timeout=ASR_TIMEOUT_S,
         )
@@ -255,7 +252,7 @@ def setup_wake_verify(ctx: JobContext, session: AgentSession, mic_input) -> None
         buf = _wav(pcm, rate)
         t0 = time.monotonic()
         try:
-            transcript = await _transcribe(buf, asr_prompt(source))
+            transcript = await _transcribe(buf)
         except Exception as e:
             m_verify.add(1, {"verdict": "error", "source": source})
             log.warning("[wake-verify] ASR failed (fail-open, session continues): %r", e)

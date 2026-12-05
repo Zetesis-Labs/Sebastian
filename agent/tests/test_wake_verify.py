@@ -1,4 +1,6 @@
 import asyncio
+import io
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
@@ -7,7 +9,7 @@ from aiohttp import web
 from wake_verify import (
     CLIP_SAMPLE_RATE,
     WINDOW_S,
-    asr_prompt,
+    _transcribe,
     fetch_wake_clip,
     is_clear_speech,
     matches_wake_word,
@@ -130,8 +132,24 @@ def test_clear_speech_without_the_name_is_a_phantom_on_both() -> None:
     assert verdict("pues no sé qué decirte de todo esto", "preroll") == ("reject", None)
 
 
-# Biasing Whisper toward "Okay Nabu" made sense when the word could be cut off
-# the pre-roll; on the clip it only makes Whisper write the name that is not there.
-def test_only_the_pre_roll_is_transcribed_with_the_name_as_a_hint() -> None:
-    assert asr_prompt("clip") is None
-    assert asr_prompt("preroll") == "Okay Nabu"
+class _FakeOpenAI:
+    def __init__(self, sent: list[dict]) -> None:
+        async def create(**kwargs):
+            sent.append(kwargs)
+            return SimpleNamespace(text="Ok, Nabu.")
+
+        self.audio = SimpleNamespace(transcriptions=SimpleNamespace(create=create))
+
+    async def close(self) -> None:
+        pass
+
+
+# Field 2026-12-04: without the hint, Whisper wrote "Muchas gracias, señora
+# presidenta." over a genuine, loud "Okay Nabu" at the end of the clip and the
+# session was cut; with it, 4 of 4 tries heard the name and 0 of 40 on the
+# saved phantoms did.
+def test_the_wake_word_goes_to_whisper_as_a_hint(monkeypatch) -> None:
+    sent: list[dict] = []
+    monkeypatch.setattr("wake_verify.AsyncOpenAI", lambda: _FakeOpenAI(sent))
+    assert asyncio.run(_transcribe(io.BytesIO(b"wav"))) == "Ok, Nabu."
+    assert sent[0]["prompt"] == "Okay Nabu"
