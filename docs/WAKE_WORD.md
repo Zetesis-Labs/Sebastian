@@ -19,11 +19,16 @@ es **«Okay Nabu»**.
   antes de la activación y corta la palabra. Con un firmware que no manda el
   trozo, el agente verifica sobre el pre-roll como antes.
 - Sobre el trozo la verificación es estricta: si Whisper no oye el nombre, se
-  corta, aunque no haya oído nada claro, y no se le da la pista «Okay Nabu». En
-  el primer día con la pista y el pase de lo poco claro se colaron 2 de 3
-  activaciones falsas. Sobre el pre-roll sigue dejando pasar lo poco claro, y
-  un fallo de Whisper deja pasar la sesión en los dos casos. En el log solo
-  queda la palabra que tomó por el nombre.
+  corta, aunque no haya oído nada claro. El primer día, el pase de lo poco
+  claro dejó colarse una activación falsa. Sobre el pre-roll sigue dejando
+  pasar lo poco claro, y un fallo de Whisper deja pasar la sesión en los dos
+  casos. En el log solo queda la palabra que tomó por el nombre.
+- Whisper recibe siempre la pista «Okay Nabu». Sin ella, el 04-12-2026 se
+  inventó una frase sobre una activación buena y la cortó. Con los 11 trozos
+  guardados (10 falsas y esa buena), probados 4 veces cada uno, con la pista
+  no pasó ninguna falsa (0 de 40) y la buena pasó las 4 veces; sin ella, la
+  buena no pasó ninguna. Con `gpt-4o-mini-transcribe` y la pista pasaron 9 de
+  40 falsas.
 - El modelo de activación no implementa por sí solo identificación del
   hablante. En la casa de cortes, en noviembre de 2026, la voz en castellano
   de la tele y de las conversaciones lo subía al 96–99 %, lo mismo que una
