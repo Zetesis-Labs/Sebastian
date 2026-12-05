@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/Zetesis-Labs/Sebastian/compare/agent-v0.2.2...agent-v0.2.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **agent:** give Whisper the wake word as a hint on the clip again ([d710b46](https://github.com/Zetesis-Labs/Sebastian/commit/d710b46ae47752b63726827876ef8cf6678e702a))
+
 ## [0.2.2](https://github.com/Zetesis-Labs/Sebastian/compare/agent-v0.2.1...agent-v0.2.2) (2026-12-01)
 
 
